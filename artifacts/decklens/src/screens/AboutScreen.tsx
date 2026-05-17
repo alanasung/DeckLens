@@ -4,15 +4,16 @@ const STACK = [
   { name: "Vite + React + TypeScript", status: "active" },
   { name: "Tailwind CSS", status: "active" },
   { name: "vite-plugin-pwa (PWA / offline)", status: "active" },
+  { name: "Zustand (state management)", status: "active" },
+  { name: "pdf.js (PDF parsing)", status: "active" },
+  { name: "embla-carousel (slide viewer)", status: "active" },
   { name: "@xenova/transformers (embeddings)", status: "coming" },
-  { name: "pdf.js (PDF parsing)", status: "coming" },
   { name: "tesseract.js (OCR fallback)", status: "coming" },
 ] as const;
 
 export default function AboutScreen() {
   return (
     <div className="flex flex-col h-full bg-slate-900 p-5 overflow-y-auto">
-      {/* Header */}
       <div className="pt-4 pb-5">
         <h1 className="text-2xl font-bold text-white tracking-tight">About</h1>
         <p className="text-sm text-slate-400 mt-1">DeckLens — on-device pitch analysis</p>

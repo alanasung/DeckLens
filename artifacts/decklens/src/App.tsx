@@ -11,7 +11,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<Tab>("upload");
 
   const screenMap: Record<Tab, ReactElement> = {
-    upload: <UploadScreen />,
+    upload: <UploadScreen onSwitchTab={setActiveTab} />,
     results: <ResultsScreen />,
     about: <AboutScreen />,
   };
@@ -22,14 +22,14 @@ function App() {
     <div className="min-h-screen bg-[#0F172A] flex items-center justify-center">
       {/* Mobile: full-width, no frame */}
       <div className="md:hidden w-full h-screen flex flex-col">
-        <main className="flex-1 overflow-y-auto">{screen}</main>
+        <main className="flex-1 overflow-hidden">{screen}</main>
         <BottomTabBar activeTab={activeTab} onTabChange={setActiveTab} />
       </div>
 
-      {/* Desktop: phone-frame mockup — purely Tailwind responsive classes, no JS */}
+      {/* Desktop: phone-frame mockup */}
       <div className="hidden md:block">
         <PhoneFrame>
-          <main className="flex-1 overflow-y-auto">{screen}</main>
+          <main className="flex-1 overflow-hidden">{screen}</main>
           <BottomTabBar activeTab={activeTab} onTabChange={setActiveTab} />
         </PhoneFrame>
       </div>
