@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactElement } from "react";
 import PhoneFrame from "@/components/PhoneFrame";
 import BottomTabBar from "@/components/BottomTabBar";
 import UploadScreen from "@/screens/UploadScreen";
@@ -9,7 +10,7 @@ import type { Tab } from "@/types";
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("upload");
 
-  const screenMap: Record<Tab, JSX.Element> = {
+  const screenMap: Record<Tab, ReactElement> = {
     upload: <UploadScreen />,
     results: <ResultsScreen />,
     about: <AboutScreen />,
