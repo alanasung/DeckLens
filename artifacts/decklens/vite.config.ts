@@ -63,6 +63,11 @@ export default defineConfig({
         ]
       : []),
   ],
+  optimizeDeps: {
+    // Prevent Vite from pre-bundling @xenova/transformers — it contains WASM
+    // and large ONNX assets that must be loaded at runtime, not pre-bundled.
+    exclude: ["@xenova/transformers"],
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "src"),

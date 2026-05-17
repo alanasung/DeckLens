@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { LayoutLabel } from "@/types";
+import type { LayoutLabel, SectionId, SectionAnalysis } from "@/types";
 
 export interface Slide {
   slideNumber: number;
@@ -8,12 +8,13 @@ export interface Slide {
   width: number;
   height: number;
   needsOcr: boolean;
-  ocrUsed?: boolean;      // true once OCR has populated rawText; needsOcr stays true for provenance
+  ocrUsed?: boolean;       // true once OCR has populated rawText; needsOcr stays for provenance
   layoutLabel?: LayoutLabel; // set after heuristic classification
 }
 
 export type ParseStatus = "idle" | "parsing" | "done" | "error";
 export type OcrStatus = "idle" | "loading_engine" | "running" | "done";
+export type SectionsStatus = "idle" | "loading_model" | "analyzing" | "done";
 
 interface DeckState {
   file: File | null;
@@ -22,9 +23,14 @@ interface DeckState {
   error: string | null;
   slides: Slide[];
   activeSlideIndex: number;
+  // OCR phase
   ocrStatus: OcrStatus;
   ocrProgress: { current: number; total: number };
-  currentSlideOcrProgress: number; // 0.0–1.0 sub-progress within the current OCR slide
+  currentSlideOcrProgress: number; // 0.0–1.0 sub-progress within current OCR slide
+  // Section-detection phase
+  sectionsStatus: SectionsStatus;
+  modelLoadProgress: { loaded: number; total: number };
+  sectionAnalysis: SectionAnalysis | null;
 }
 
 interface DeckActions {
@@ -35,7 +41,7 @@ interface DeckActions {
   setSlides: (slides: Slide[]) => void;
   setError: (error: string) => void;
   setActiveSlideIndex: (i: number) => void;
-  // OCR phase actions
+  // OCR actions
   beginOcr: (total: number) => void;
   tickOcr: (current: number) => void;
   setSlideOcrProgress: (p: number) => void;
@@ -43,6 +49,11 @@ interface DeckActions {
   finishOcr: () => void;
   // Layout classification action
   setSlideLayouts: (labels: { slideNumber: number; label: LayoutLabel }[]) => void;
+  // Section-detection actions
+  beginSectionAnalysis: (modelAlreadyReady: boolean) => void;
+  setModelReady: () => void;
+  tickModelLoad: (loaded: number, total: number) => void;
+  setSectionAnalysis: (analysis: SectionAnalysis) => void;
   reset: () => void;
 }
 
@@ -58,6 +69,9 @@ const initialState: DeckState = {
   ocrStatus: "idle",
   ocrProgress: { current: 0, total: 0 },
   currentSlideOcrProgress: 0,
+  sectionsStatus: "idle",
+  modelLoadProgress: { loaded: 0, total: 0 },
+  sectionAnalysis: null,
 };
 
 export const useDeckStore = create<DeckStore>((set) => ({
@@ -81,8 +95,10 @@ export const useDeckStore = create<DeckStore>((set) => ({
     set({
       status: "error",
       error,
+      // Reset all in-progress phase states so overlays are dismissed
       ocrStatus: "idle",
       currentSlideOcrProgress: 0,
+      sectionsStatus: "idle",
     }),
 
   setActiveSlideIndex: (activeSlideIndex) => set({ activeSlideIndex }),
@@ -129,6 +145,22 @@ export const useDeckStore = create<DeckStore>((set) => ({
       ),
     }));
   },
+
+  // ── Section-detection actions ──────────────────────────────────────────────
+
+  beginSectionAnalysis: (modelAlreadyReady) =>
+    set({
+      sectionsStatus: modelAlreadyReady ? "analyzing" : "loading_model",
+      modelLoadProgress: { loaded: 0, total: 0 },
+    }),
+
+  setModelReady: () => set({ sectionsStatus: "analyzing" }),
+
+  tickModelLoad: (loaded, total) =>
+    set({ modelLoadProgress: { loaded, total } }),
+
+  setSectionAnalysis: (sectionAnalysis) =>
+    set({ sectionAnalysis, sectionsStatus: "done" }),
 
   reset: () => set({ ...initialState }),
 }));

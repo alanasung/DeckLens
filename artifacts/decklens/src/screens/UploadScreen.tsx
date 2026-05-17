@@ -20,6 +20,8 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     ocrStatus,
     ocrProgress,
     currentSlideOcrProgress,
+    sectionsStatus,
+    modelLoadProgress,
     error,
     setFile,
     startLoad,
@@ -33,17 +35,76 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     updateSlideOcr,
     finishOcr,
     setSlideLayouts,
+    beginSectionAnalysis,
+    setModelReady,
+    tickModelLoad,
+    setSectionAnalysis,
     reset,
   } = useDeckStore();
 
   // ── Routing ────────────────────────────────────────────────────────────────
 
-  // Carousel: only when parsing AND OCR (if any) are both complete
-  if (status === "done" && (ocrStatus === "idle" || ocrStatus === "done")) {
+  // Carousel: parsing, OCR, and section analysis all complete
+  if (
+    status === "done" &&
+    (ocrStatus === "idle" || ocrStatus === "done") &&
+    (sectionsStatus === "idle" || sectionsStatus === "done")
+  ) {
     return <SlideCarousel onSwitchTab={onSwitchTab} />;
   }
 
-  // OCR overlay: shown between PDF-done and carousel-ready
+  // Section-analysis overlay (shown after OCR finishes, before carousel)
+  if (
+    status === "done" &&
+    (ocrStatus === "idle" || ocrStatus === "done") &&
+    (sectionsStatus === "loading_model" || sectionsStatus === "analyzing")
+  ) {
+    const { loaded, total } = modelLoadProgress;
+    const loadedMB = (loaded / 1_048_576).toFixed(1);
+    const totalMB  = (total  / 1_048_576).toFixed(1);
+    const modelPct = total > 0 ? (loaded / total) * 100 : 0;
+
+    return (
+      <div className="flex flex-col items-center justify-center h-full bg-slate-900 px-8 text-center select-none">
+        <div className="w-16 h-16 rounded-full border-4 border-slate-700 border-t-violet-500 animate-spin mb-6" />
+
+        {sectionsStatus === "loading_model" ? (
+          <>
+            <p className="text-white font-semibold text-base mb-1">
+              Loading evaluation model…
+            </p>
+            {total > 0 ? (
+              <div className="w-full max-w-xs mt-4">
+                <div className="h-1.5 rounded-full bg-slate-700 overflow-hidden">
+                  <div
+                    className="h-full bg-violet-500 rounded-full transition-[width] duration-200"
+                    style={{ width: `${modelPct.toFixed(1)}%` }}
+                  />
+                </div>
+                <p className="text-slate-500 text-xs mt-2">
+                  {loadedMB} MB / {totalMB} MB
+                </p>
+              </div>
+            ) : (
+              <p className="text-slate-500 text-xs mt-1">
+                One-time download, ~25 MB
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-white font-semibold text-base mb-1">
+            Analyzing sections…
+          </p>
+        )}
+
+        <p className="text-slate-600 text-xs mt-6">
+          All processing happens in your browser
+        </p>
+      </div>
+    );
+  }
+
+  // OCR overlay (shown while OCR is in progress)
   if (
     status === "done" &&
     (ocrStatus === "loading_engine" || ocrStatus === "running")
@@ -116,10 +177,8 @@ export default function UploadScreen({ onSwitchTab }: Props) {
 
       if (ocrCount > 0) {
         // ── Phase 2a: OCR ─────────────────────────────────────────────
-        // beginOcr BEFORE setSlides so ocrStatus is "loading_engine" by
-        // the time status becomes "done" — carousel guard stays closed.
-        beginOcr(ocrCount);
-        setSlides(slides);
+        beginOcr(ocrCount); // ocrStatus → "loading_engine"; sets before setSlides
+        setSlides(slides);  // status → "done"; carousel still blocked by ocrStatus
 
         try {
           const { runOcr, isWorkerReady } = await import("@/lib/ocr");
@@ -140,8 +199,7 @@ export default function UploadScreen({ onSwitchTab }: Props) {
             completed++;
           }
 
-          // ── Phase 2b: layout classification (post-OCR) ────────────────
-          // Use the store's latest slides so rawText includes OCR results.
+          // ── Phase 2b: layout classification (post-OCR) ─────────────
           const { classifyLayout } = await import("@/lib/layoutClassifier");
           const latestSlides = useDeckStore.getState().slides;
           const layoutResults = await Promise.all(
@@ -152,16 +210,21 @@ export default function UploadScreen({ onSwitchTab }: Props) {
           );
           setSlideLayouts(layoutResults);
 
-          finishOcr(); // ocrStatus → "done" → carousel appears with labels set
+          // ── Phase 3: section detection ────────────────────────────────
+          // Set sectionsStatus BEFORE finishOcr so the transition from OCR
+          // overlay to sections overlay is seamless (no carousel flash).
+          const { isEmbedderReady } = await import("@/lib/embeddings");
+          beginSectionAnalysis(isEmbedderReady());
+          finishOcr(); // ocrStatus → "done"; sections overlay now visible
+
+          await runSectionAnalysis();
         } catch (err) {
           setError(
-            err instanceof Error ? err.message : "OCR processing failed."
+            err instanceof Error ? err.message : "Processing failed."
           );
         }
       } else {
-        // ── Phase 2b (no-OCR path): classify before committing to store ──
-        // Classify from the slides array directly (rawText is already final).
-        // setSlides is called AFTER so the carousel appears with labels ready.
+        // ── Phase 2b (no-OCR path): layout classification ─────────────
         const { classifyLayout } = await import("@/lib/layoutClassifier");
         const layoutResults = await Promise.all(
           slides.map(async (s) => ({
@@ -169,17 +232,41 @@ export default function UploadScreen({ onSwitchTab }: Props) {
             label: await classifyLayout(s),
           }))
         );
-        const labelMap = new Map(
-          layoutResults.map((r) => [r.slideNumber, r.label])
-        );
-        // Embed labels before the store commit so a single render sees both
+        const labelMap = new Map(layoutResults.map((r) => [r.slideNumber, r.label]));
+
+        // ── Phase 3 (no-OCR path): section detection ───────────────────
+        // Set sectionsStatus BEFORE setSlides to block carousel until done.
+        const { isEmbedderReady } = await import("@/lib/embeddings");
+        beginSectionAnalysis(isEmbedderReady());
+
+        // Commit slides with layout labels; carousel blocked by sectionsStatus
         setSlides(slides.map((s) => ({ ...s, layoutLabel: labelMap.get(s.slideNumber) })));
+
+        await runSectionAnalysis();
       }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "An unexpected error occurred."
       );
     }
+  }
+
+  /** Runs section analysis using slides currently in the store.
+   *  Assumes beginSectionAnalysis() has already been called. */
+  async function runSectionAnalysis() {
+    const { initEmbedder, isEmbedderReady } = await import("@/lib/embeddings");
+    const { detectSections } = await import("@/lib/sectionDetector");
+
+    if (!isEmbedderReady()) {
+      // First-time model download — progress events update the store
+      await initEmbedder((loaded, total) => tickModelLoad(loaded, total));
+      setModelReady(); // sectionsStatus → "analyzing"
+    }
+    // isEmbedderReady() is now true in all branches
+
+    const slidesToAnalyse = useDeckStore.getState().slides;
+    const analysis = await detectSections(slidesToAnalyse);
+    setSectionAnalysis(analysis); // sectionsStatus → "done" → carousel visible
   }
 
   function handleDragOver(e: DragEvent) {

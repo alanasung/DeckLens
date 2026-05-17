@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import useEmblaCarousel from "embla-carousel-react";
 import { ArrowLeft, ArrowRight, ScanText } from "lucide-react";
 import { useDeckStore } from "@/store/deckStore";
+import { SEQUOIA_SECTIONS } from "@/lib/sequoiaSections";
 import type { Tab, LayoutLabel } from "@/types";
 
 interface Props {
@@ -9,21 +10,28 @@ interface Props {
 }
 
 // ── Layout badge config ────────────────────────────────────────────────────
-const LAYOUT_BADGE: Record<
-  LayoutLabel,
-  { bg: string; label: string }
-> = {
-  title:           { bg: "bg-slate-500/90",   label: "title"   },
-  one_idea:        { bg: "bg-emerald-500/90",  label: "one idea" },
-  dense_paragraph: { bg: "bg-red-500/90",      label: "dense"   },
-  chart_or_data:   { bg: "bg-purple-500/90",   label: "chart"   },
-  team:            { bg: "bg-orange-500/90",   label: "team"    },
-  other:           { bg: "bg-slate-600/90",    label: "other"   },
+const LAYOUT_BADGE: Record<LayoutLabel, { bg: string; label: string }> = {
+  title:           { bg: "bg-slate-500/90",  label: "title"    },
+  one_idea:        { bg: "bg-emerald-500/90", label: "one idea" },
+  dense_paragraph: { bg: "bg-red-500/90",     label: "dense"    },
+  chart_or_data:   { bg: "bg-purple-500/90",  label: "chart"    },
+  team:            { bg: "bg-orange-500/90",  label: "team"     },
+  other:           { bg: "bg-slate-600/90",   label: "other"    },
 };
 
+// Precompute section name map for fast lookup
+const SECTION_NAME: Record<string, string> = Object.fromEntries(
+  SEQUOIA_SECTIONS.map((s) => [s.id, s.name])
+);
+
 export default function SlideCarousel({ onSwitchTab }: Props) {
-  const { slides, activeSlideIndex, setActiveSlideIndex, reset } =
-    useDeckStore();
+  const {
+    slides,
+    activeSlideIndex,
+    setActiveSlideIndex,
+    sectionAnalysis,
+    reset,
+  } = useDeckStore();
 
   const [emblaRef, emblaApi] = useEmblaCarousel({
     loop: false,
@@ -49,9 +57,7 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
   }, [emblaApi, onSelect]);
 
   const scrollTo = useCallback(
-    (index: number) => {
-      emblaApi?.scrollTo(index);
-    },
+    (index: number) => emblaApi?.scrollTo(index),
     [emblaApi]
   );
 
@@ -79,6 +85,11 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
             const layoutBadge = slide.layoutLabel
               ? LAYOUT_BADGE[slide.layoutLabel]
               : null;
+            const detectedSection =
+              sectionAnalysis?.slideToSection[slide.slideNumber] ?? null;
+            const sectionName = detectedSection
+              ? SECTION_NAME[detectedSection]
+              : null;
 
             return (
               <div key={slide.slideNumber} className="min-w-full px-4">
@@ -98,9 +109,17 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
                     draggable={false}
                   />
 
-                  {/* Badge stack — top-right corner, stacked vertically */}
+                  {/* Top-left: section chip (violet) */}
+                  {sectionName && (
+                    <div className="absolute top-2 left-2">
+                      <span className="bg-violet-600/90 text-white text-[10px] font-semibold px-1.5 py-0.5 rounded">
+                        {sectionName}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Top-right: layout + OCR badges stacked */}
                   <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
-                    {/* Layout label badge */}
                     {layoutBadge && (
                       <span
                         className={`${layoutBadge.bg} text-white text-[10px] font-semibold px-1.5 py-0.5 rounded`}
@@ -108,8 +127,6 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
                         {layoutBadge.label}
                       </span>
                     )}
-
-                    {/* OCR provenance badge */}
                     {slide.needsOcr && (
                       <span className="bg-amber-500/90 text-amber-950 text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1">
                         <ScanText size={10} />
