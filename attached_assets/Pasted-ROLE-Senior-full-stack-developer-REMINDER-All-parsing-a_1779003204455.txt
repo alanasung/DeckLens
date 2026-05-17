@@ -1,0 +1,54 @@
+ROLE: Senior full-stack developer.
+
+REMINDER: All parsing and ML runs client-side in artifacts/decklens/. 
+Do not use, modify, or add to artifacts/api-server/ or any lib/* 
+packages.
+
+GOAL: Add OCR fallback for slides where the PDF text layer is empty 
+or shorter than 20 characters. OCR must run client-side via 
+tesseract.js.
+
+CONTEXT: DeckLens parses PDFs in-browser. Some decks (image-only or 
+scanned) have no extractable text. We need OCR to handle these. The 
+deckStore already exposes a selectOcrSlideCount selector and a 
+needsOcr boolean per slide.
+
+MUST-HAVES:
+- Install tesseract.js
+- Create src/lib/ocr.ts with runOcr(imageDataUrl: string) returning 
+  Promise<string>
+- Lazy-load the Tesseract worker only when needed (first slide that 
+  triggers OCR)
+- After PDF parsing completes, check selectOcrSlideCount: if > 0, 
+  begin a second processing phase that runs OCR sequentially on each 
+  needsOcr slide (not in parallel — protects mobile memory)
+- Update each OCR-completed slide's rawText in the store and keep 
+  needsOcr: true (so the UI can still show "OCR was used" provenance) 
+  — but also add an ocrUsed: true flag distinct from needsOcr
+- Update the parsing overlay to show a second phase: 
+  "Reading slide X with OCR…" with its own X / N progress
+- First-time OCR: show a one-time "Downloading OCR engine (~10MB)…" 
+  message before the first OCR run, since Tesseract language data is 
+  large
+- The carousel's text preview should display OCR-extracted text once 
+  available, replacing the "OCR will be applied in the next step" 
+  placeholder
+
+CONSTRAINTS:
+- Tesseract worker must be lazy-loaded — do not import or initialize 
+  it on app startup
+- Run OCR sequentially, never in parallel
+- Do NOT run OCR on slides that already have text from the PDF layer 
+  (needsOcr: false)
+- Do NOT modify pdfParser.ts beyond what's needed to flag needsOcr 
+  (the flag is already in place)
+- Do NOT modify the PWA manifest or service worker config
+- English only for now (eng language data)
+
+OUTPUT FORMAT: Propose:
+  (a) the lazy-init flow and where the Tesseract worker singleton lives
+  (b) the user-facing copy for the OCR download prompt
+  (c) how the store state is extended (new fields, new actions) without 
+      breaking existing consumers
+  (d) the loading overlay's two-phase progress display
+Wait for approval.
