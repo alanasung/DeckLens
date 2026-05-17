@@ -1,0 +1,120 @@
+ROLE: Senior full-stack developer.
+
+REMINDER: All parsing and ML runs client-side in artifacts/decklens/. 
+Do not use, modify, or add to artifacts/api-server/ or any lib/* 
+packages. DeckLens is a static PWA — no backend involvement, no API 
+calls at runtime for inference.
+
+GOAL: Detect which of the 10 Sequoia pitch-deck sections are present 
+by computing sentence embeddings client-side with @xenova/transformers 
+and matching slide text against hardcoded reference descriptions. This 
+is the centerpiece of the on-device ML pipeline.
+
+CONTEXT: The model (all-MiniLM-L6-v2, ONNX quantized, ~25MB) runs 
+entirely in the browser via ONNX Runtime Web. This is the analog to 
+running a TFLite model on Android. Slides now have rawText (from PDF 
+or OCR), layoutLabel, and other features. We need section coverage 
+detection as the basis for the Business Fundamentals pillar of the 
+scoring rubric.
+
+MUST-HAVES:
+- Install @xenova/transformers
+- Create src/lib/embeddings.ts with:
+  - initEmbedder(onProgress?: (loaded: number, total: number) => void): 
+    lazy-loads the MiniLM-L6-v2 pipeline. Wires the transformers.js 
+    progress_callback to onProgress so the UI can show "Loading model… 
+    X / 25MB" on first run.
+  - isEmbedderReady(): boolean — analogous to isWorkerReady() in ocr.ts
+  - embed(text: string): Promise<Float32Array>
+  - cosineSimilarity(a: Float32Array, b: Float32Array): number
+- Create src/lib/sequoiaSections.ts exporting:
+  - SEQUOIA_SECTIONS: an array of 10 section objects with { id, name, 
+    description } in this exact order:
+    1. "company_purpose" — Company Purpose: Define the company in a 
+       single declarative sentence.
+    2. "problem" — Problem: Describe the customer pain point being 
+       solved.
+    3. "solution" — Solution: Value proposition. How does the product 
+       solve the problem.
+    4. "why_now" — Why Now: Why this moment is the right one for this 
+       solution.
+    5. "market_size" — Market Size: TAM, SAM, SOM. The customer and 
+       market opportunity.
+    6. "competition" — Competition: Competitors and unique advantage.
+    7. "product" — Product: Product line-up, features, functionality.
+    8. "business_model" — Business Model: Revenue, pricing, unit 
+       economics.
+    9. "team" — Team: Founders, key members, relevant experience.
+    10. "financials_ask" — Financials and Ask: Projections, funding 
+        ask, use of funds.
+- Create src/lib/sectionDetector.ts with detectSections(slides: 
+  Slide[]): Promise<SectionAnalysis> where SectionAnalysis = {
+    sectionsPresent: SectionId[],
+    sectionsMissing: SectionId[],
+    slideToSection: Record<number, SectionId | null>, // slideNumber → best match or null
+    similarityScores: Record<number, Record<SectionId, number>>, // for debug/inspection
+  }
+- Pre-compute reference embeddings once at first init (cache in memory 
+  on the module level — they're constant across the session)
+- Use cosine similarity. Threshold: 0.35 (export as a CONFIG constant 
+  at top of sectionDetector.ts so it's tunable)
+- Assign each slide to its best-match section IF best similarity > 
+  threshold; otherwise null
+- A section is "present" if at least one slide maps to it
+- Use the Xenova/all-MiniLM-L6-v2 model variant (the quantized ONNX one 
+  hosted on HuggingFace, ~25MB)
+- Verify transformers.js IndexedDB caching is working. Test by 
+  reloading the app after first model download — second load should 
+  be instant.
+
+UI INTEGRATION:
+- Add a new pipeline phase between OCR completion and carousel visible: 
+  "Loading evaluator…" with byte-progress on first run, "Analyzing 
+  sections…" on subsequent runs.
+  - First run (model not cached): show "Loading evaluation model" with 
+    bytes-loaded / bytes-total progress bar (use indigo color to 
+    distinguish from PDF=indigo and OCR=amber — actually use violet 
+    for this third phase)
+  - Subsequent runs (model cached in IndexedDB): show "Analyzing 
+    sections…" briefly while embeddings compute, no byte progress
+- Add section analysis state to the store:
+  - sectionsStatus: "idle" | "loading_model" | "analyzing" | "done"
+  - modelLoadProgress: { loaded: number; total: number }
+  - sectionAnalysis: SectionAnalysis | null
+- Add actions: beginSectionAnalysis(), tickModelLoad(loaded, total), 
+  setSectionAnalysis(analysis: SectionAnalysis), and the carousel-
+  gating check needs to expand to also require sectionsStatus === 
+  "idle" || "done"
+- Carousel: when a slide has a detected section, show its name in a 
+  small chip above the slide image (e.g., "Problem", "Solution"). 
+  Position this distinct from the layout badge and OCR badge.
+
+CONSTRAINTS:
+- The model MUST be quantized (the Xenova ONNX variant is INT8 by 
+  default — verify this)
+- Do NOT call any external API at runtime for inference. The only 
+  network call should be the one-time model download from HuggingFace 
+  CDN; everything after is local.
+- Do NOT block the UI during embedding — async/await properly, show 
+  progress
+- Cache the embedder instance globally (module singleton, same pattern 
+  as the Tesseract worker)
+- Compute slide embeddings in parallel via Promise.all — they don't 
+  share state
+- Do NOT modify the existing pdf, ocr, or layout classifier modules
+
+OUTPUT FORMAT: Propose:
+  (a) the exact reference descriptions for each of the 10 Sequoia 
+      sections — these matter a LOT for accuracy
+  (b) the embedder lazy-init flow and how progress callbacks wire 
+      through to the UI
+  (c) the verification approach for confirming IndexedDB caching 
+      actually works (since transformers.js claims to do this 
+      automatically, but it's worth checking)
+  (d) the third pipeline phase's visual design — color, copy, byte 
+      progress vs. spinner-only on warm load
+  (e) the section chip's position in the carousel (avoid overlap with 
+      existing badges)
+Wait for approval. The reference descriptions in particular need a 
+careful pass — if any one of them is ambiguous or overlaps with 
+another, you'll get bad section detection.
