@@ -29,6 +29,7 @@
   "dependencies": {
     "embla-carousel-react": "^8.6.0",
     "pdfjs-dist": "^4.10.38",
+    "tesseract.js": "^7.0.0",
     "zustand": "^5.0.13"
   }
 }

@@ -64,10 +64,7 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
           {slides.map((slide, i) => {
             const aspectRatio = slide.height / slide.width;
             return (
-              <div
-                key={slide.slideNumber}
-                className="min-w-full px-4"
-              >
+              <div key={slide.slideNumber} className="min-w-full px-4">
                 <div
                   className="relative w-full rounded-xl overflow-hidden shadow-xl bg-slate-800"
                   style={{ paddingBottom: `${(aspectRatio * 100).toFixed(2)}%` }}
@@ -79,11 +76,12 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
                     loading={Math.abs(i - activeSlideIndex) <= 1 ? "eager" : "lazy"}
                     draggable={false}
                   />
+                  {/* Provenance badge — shown whenever OCR was needed, even after text is filled */}
                   {slide.needsOcr && (
                     <div className="absolute top-2 right-2 flex items-center gap-1 bg-amber-500/90 rounded px-1.5 py-0.5">
                       <ScanText size={10} className="text-amber-950" />
                       <span className="text-[10px] font-semibold text-amber-950">
-                        No text layer
+                        {slide.ocrUsed ? "OCR" : "No text layer"}
                       </span>
                     </div>
                   )}
@@ -119,14 +117,16 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
       {/* Extracted text preview */}
       <div className="mx-4 mt-3 flex-1 min-h-0">
         <div className="h-full rounded-xl bg-slate-800 border border-slate-700 p-3 overflow-y-auto">
-          {currentSlide?.needsOcr ? (
-            <p className="text-xs text-amber-400/80 italic leading-relaxed">
-              No text layer detected on this slide — OCR will be applied in the
-              next step.
-            </p>
-          ) : currentSlide?.rawText ? (
+          {currentSlide?.rawText ? (
+            // Text available — either from PDF layer or OCR
             <p className="text-xs text-slate-400 leading-relaxed whitespace-pre-wrap">
               {currentSlide.rawText}
+            </p>
+          ) : currentSlide?.needsOcr ? (
+            // needsOcr but no rawText yet (shouldn't reach here in practice,
+            // since carousel only shows after OCR is done — kept as a safe fallback)
+            <p className="text-xs text-amber-400/70 italic leading-relaxed">
+              No text layer detected on this slide.
             </p>
           ) : (
             <p className="text-xs text-slate-600 italic">No text extracted.</p>

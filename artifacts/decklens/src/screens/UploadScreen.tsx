@@ -17,6 +17,9 @@ export default function UploadScreen({ onSwitchTab }: Props) {
   const {
     status,
     progress,
+    ocrStatus,
+    ocrProgress,
+    currentSlideOcrProgress,
     error,
     setFile,
     startLoad,
@@ -24,13 +27,68 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     tickProgress,
     setSlides,
     setError,
+    beginOcr,
+    tickOcr,
+    setSlideOcrProgress,
+    updateSlideOcr,
+    finishOcr,
     reset,
   } = useDeckStore();
 
-  // Carousel view — Upload tab's internal "done" state
-  if (status === "done") {
+  // ── Routing ────────────────────────────────────────────────────────────────
+
+  // Carousel: only when parsing AND OCR (if any) are both complete
+  if (status === "done" && (ocrStatus === "idle" || ocrStatus === "done")) {
     return <SlideCarousel onSwitchTab={onSwitchTab} />;
   }
+
+  // OCR overlay: shown between PDF-done and carousel-ready
+  if (status === "done" && (ocrStatus === "loading_engine" || ocrStatus === "running")) {
+    const ocrPct =
+      ocrProgress.total > 0
+        ? ((ocrProgress.current + currentSlideOcrProgress) / ocrProgress.total) * 100
+        : 0;
+
+    return (
+      <div className="flex flex-col items-center justify-center h-full bg-slate-900 px-8 text-center select-none">
+        <div className="w-16 h-16 rounded-full border-4 border-slate-700 border-t-amber-500 animate-spin mb-6" />
+
+        {ocrStatus === "loading_engine" ? (
+          <>
+            <p className="text-white font-semibold text-base mb-1">
+              Downloading OCR engine…
+            </p>
+            <p className="text-slate-500 text-xs mt-1">
+              One-time download, ~10 MB
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-white font-semibold text-base mb-1">
+              Reading slide {ocrProgress.current + 1} of {ocrProgress.total} with OCR…
+            </p>
+            <div className="w-full max-w-xs mt-4">
+              <div className="h-1.5 rounded-full bg-slate-700 overflow-hidden">
+                <div
+                  className="h-full bg-amber-500 rounded-full transition-[width] duration-100"
+                  style={{ width: `${ocrPct.toFixed(1)}%` }}
+                />
+              </div>
+              <p className="text-slate-500 text-xs mt-2">
+                {Math.round(ocrPct)}%
+              </p>
+            </div>
+          </>
+        )}
+
+        <p className="text-slate-600 text-xs mt-6">
+          All processing happens in your browser
+        </p>
+      </div>
+    );
+  }
+
+  // ── File handler ───────────────────────────────────────────────────────────
 
   async function handleFile(file: File) {
     if (file.type !== "application/pdf") {
@@ -38,14 +96,59 @@ export default function UploadScreen({ onSwitchTab }: Props) {
       return;
     }
     setFile(file);
-    startLoad(); // show overlay immediately; total unknown yet
+    startLoad();
     try {
+      // ── Phase 1: PDF parsing ───────────────────────────────────────────
       const slides = await parseDeck(
         file,
-        (total) => beginParsing(total),   // called once numPages is known
-        (current) => tickProgress(current) // called before each page renders
+        (total) => beginParsing(total),
+        (current) => tickProgress(current)
       );
-      setSlides(slides);
+
+      // ── Phase 2: OCR (lazy, sequential) ───────────────────────────────
+      const ocrCount = slides.filter((s) => s.needsOcr).length;
+
+      if (ocrCount > 0) {
+        // Set OCR state BEFORE setSlides so the carousel never flashes
+        // while we still have work to do.
+        beginOcr(ocrCount); // ocrStatus → "loading_engine"
+        setSlides(slides);  // status → "done"; carousel blocked by ocrStatus guard
+
+        try {
+          // Dynamic import keeps the ~2 MB tesseract.js bundle out of the
+          // initial app chunk.
+          const { runOcr, isWorkerReady } = await import("@/lib/ocr");
+
+          // Worker already initialised this session → skip the download banner
+          if (isWorkerReady()) {
+            tickOcr(0); // ocrStatus → "running" immediately
+          }
+
+          let completed = 0;
+          for (const slide of slides) {
+            if (!slide.needsOcr) continue;
+
+            // Signal the current slide number BEFORE recognising
+            tickOcr(completed); // ocrStatus → "running", resets sub-progress
+
+            const text = await runOcr(
+              slide.imageDataUrl,
+              (p) => setSlideOcrProgress(p)
+            );
+
+            updateSlideOcr(slide.slideNumber, text);
+            completed++;
+          }
+
+          finishOcr(); // ocrStatus → "done" → carousel becomes visible
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : "OCR processing failed."
+          );
+        }
+      } else {
+        setSlides(slides); // No OCR needed — go straight to carousel
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "An unexpected error occurred."
@@ -76,7 +179,8 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     e.target.value = "";
   }
 
-  // ── Parsing overlay ──────────────────────────────────────────────────────
+  // ── PDF parsing overlay ────────────────────────────────────────────────────
+
   if (status === "parsing") {
     const { current, total } = progress;
     const pct = total > 0 ? Math.round((current / total) * 100) : 0;
@@ -110,7 +214,8 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     );
   }
 
-  // ── Drop zone (idle or error) ─────────────────────────────────────────────
+  // ── Drop zone (idle or error) ──────────────────────────────────────────────
+
   return (
     <div className="flex flex-col h-full bg-slate-900 p-5">
       <div className="pt-4 pb-5">
@@ -122,18 +227,13 @@ export default function UploadScreen({ onSwitchTab }: Props) {
         </p>
       </div>
 
-      {/* Error banner */}
       {status === "error" && error && (
         <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4">
-          <AlertCircle
-            size={15}
-            className="text-red-400 mt-0.5 flex-shrink-0"
-          />
+          <AlertCircle size={15} className="text-red-400 mt-0.5 flex-shrink-0" />
           <p className="text-xs text-red-300 leading-relaxed">{error}</p>
         </div>
       )}
 
-      {/* Drop zone */}
       <div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -163,7 +263,6 @@ export default function UploadScreen({ onSwitchTab }: Props) {
         </div>
       </div>
 
-      {/* Actions */}
       <div className="mt-5 space-y-3">
         <input
           ref={inputRef}
