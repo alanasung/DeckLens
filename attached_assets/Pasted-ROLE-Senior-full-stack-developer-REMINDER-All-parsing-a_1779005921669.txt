@@ -1,0 +1,88 @@
+ROLE: Senior full-stack developer.
+
+REMINDER: All parsing and ML runs client-side in artifacts/decklens/. 
+Do not use, modify, or add to artifacts/api-server/ or any lib/* 
+packages. DeckLens is a static PWA — no backend involvement.
+
+GOAL: Classify each slide by layout type — "title", "one_idea", 
+"dense_paragraph", "chart_or_data", "team", "other" — using 
+heuristic rules computed from the slide image and text. No ML model 
+yet; pure heuristics that run synchronously after parsing/OCR 
+completes.
+
+CONTEXT: DeckLens parses PDFs and runs OCR fallback in-browser. Each 
+slide in the store has rawText, imageDataUrl, width, height, 
+needsOcr, ocrUsed. We now classify each slide by visual + textual 
+layout to power the "One Idea Per Slide" scoring criterion later 
+(Prompt 7).
+
+MUST-HAVES:
+- Create src/lib/layoutClassifier.ts
+- Export type LayoutLabel = "title" | "one_idea" | "dense_paragraph" 
+  | "chart_or_data" | "team" | "other"
+- Export a CONFIG constant at the top of the file with all 
+  thresholds: WORD_COUNT_TITLE_MAX, WORD_COUNT_DENSE_MIN, 
+  IMAGE_AREA_CHART_MIN, IMAGE_AREA_CHART_MAX_WORDS, TEAM_KEYWORDS, etc.
+- Export classifyLayout(slide: Slide): Promise<LayoutLabel>
+  (async because imageAreaRatio requires loading the image to a 
+  canvas)
+- Compute these features per slide:
+  - wordCount: from rawText.split(/\s+/).filter(Boolean).length
+  - imageAreaRatio: load the imageDataUrl into a hidden canvas at 
+    reduced scale (max 400px wide for performance), iterate pixels, 
+    count non-white pixels (R+G+B average < 240 with alpha > 0). 
+    Return ratio of non-white pixels to total pixels.
+    NOTE: This is rough — but it's all we need to distinguish 
+    "text-heavy slide" from "image-or-chart-heavy slide."
+  - hasTeamKeywords: case-insensitive check for "team", "founders", 
+    "co-founder", "ceo", "cto", "cfo", "founder" in rawText
+- Rule application order (first match wins):
+  1. wordCount < CONFIG.WORD_COUNT_TITLE_MAX (default 15) → "title"
+  2. wordCount > CONFIG.WORD_COUNT_DENSE_MIN (default 80) → 
+     "dense_paragraph"
+  3. imageAreaRatio > CONFIG.IMAGE_AREA_CHART_MIN (default 0.4) 
+     AND wordCount < CONFIG.IMAGE_AREA_CHART_MAX_WORDS (default 40) 
+     → "chart_or_data"
+  4. hasTeamKeywords → "team"
+  5. 15 ≤ wordCount ≤ 80 → "one_idea"
+  6. else → "other"
+- Add a layoutLabel?: LayoutLabel field to the Slide interface in 
+  deckStore.ts
+- Add a setSlideLayouts(labels: { slideNumber: number; label: 
+  LayoutLabel }[]) action to the store
+- Run classification in UploadScreen after PDF parsing AND OCR both 
+  complete (i.e., after finishOcr() or after setSlides() if no OCR 
+  needed). Show no separate loading phase — classification is fast 
+  enough to run inline; just await it before the carousel becomes 
+  visible.
+- In SlideCarousel, display the layoutLabel as a small colored 
+  badge near the top of each slide image (separate from / coexisting 
+  with the existing "OCR" / "No text layer" badge):
+  - title → slate
+  - one_idea → emerald
+  - dense_paragraph → red
+  - chart_or_data → purple
+  - team → orange
+  - other → grey
+
+CONSTRAINTS:
+- All heuristics run client-side, must work offline
+- Do NOT add any ML model for this step — heuristics only
+- Do NOT use face detection libraries (the "team" keyword check is 
+  sufficient for MVP; face detection adds 2MB+ for marginal value)
+- Keep CONFIG thresholds at the top of layoutClassifier.ts for easy 
+  tuning later
+- Image-area analysis should downsample to max 400px wide before 
+  pixel iteration — full-res iteration is too slow on mobile and 
+  blocks the main thread
+- Run all slides' classification in parallel using Promise.all (it's 
+  pure CPU per slide, and they don't share state)
+
+OUTPUT FORMAT: Propose:
+  (a) the final CONFIG values you'll use
+  (b) the imageAreaRatio implementation — specifically the 
+      downsampling approach and the "non-white" threshold
+  (c) where in the pipeline classifyLayout fires (post-parse, 
+      post-OCR, or both branches)
+  (d) the badge color/position design for the carousel
+Wait for approval.
