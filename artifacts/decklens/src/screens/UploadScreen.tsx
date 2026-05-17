@@ -32,6 +32,7 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     setSlideOcrProgress,
     updateSlideOcr,
     finishOcr,
+    setSlideLayouts,
     reset,
   } = useDeckStore();
 
@@ -43,10 +44,15 @@ export default function UploadScreen({ onSwitchTab }: Props) {
   }
 
   // OCR overlay: shown between PDF-done and carousel-ready
-  if (status === "done" && (ocrStatus === "loading_engine" || ocrStatus === "running")) {
+  if (
+    status === "done" &&
+    (ocrStatus === "loading_engine" || ocrStatus === "running")
+  ) {
     const ocrPct =
       ocrProgress.total > 0
-        ? ((ocrProgress.current + currentSlideOcrProgress) / ocrProgress.total) * 100
+        ? ((ocrProgress.current + currentSlideOcrProgress) /
+            ocrProgress.total) *
+          100
         : 0;
 
     return (
@@ -65,7 +71,8 @@ export default function UploadScreen({ onSwitchTab }: Props) {
         ) : (
           <>
             <p className="text-white font-semibold text-base mb-1">
-              Reading slide {ocrProgress.current + 1} of {ocrProgress.total} with OCR…
+              Reading slide {ocrProgress.current + 1} of {ocrProgress.total}{" "}
+              with OCR…
             </p>
             <div className="w-full max-w-xs mt-4">
               <div className="h-1.5 rounded-full bg-slate-700 overflow-hidden">
@@ -98,56 +105,75 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     setFile(file);
     startLoad();
     try {
-      // ── Phase 1: PDF parsing ───────────────────────────────────────────
+      // ── Phase 1: PDF parsing ──────────────────────────────────────────
       const slides = await parseDeck(
         file,
         (total) => beginParsing(total),
         (current) => tickProgress(current)
       );
 
-      // ── Phase 2: OCR (lazy, sequential) ───────────────────────────────
       const ocrCount = slides.filter((s) => s.needsOcr).length;
 
       if (ocrCount > 0) {
-        // Set OCR state BEFORE setSlides so the carousel never flashes
-        // while we still have work to do.
-        beginOcr(ocrCount); // ocrStatus → "loading_engine"
-        setSlides(slides);  // status → "done"; carousel blocked by ocrStatus guard
+        // ── Phase 2a: OCR ─────────────────────────────────────────────
+        // beginOcr BEFORE setSlides so ocrStatus is "loading_engine" by
+        // the time status becomes "done" — carousel guard stays closed.
+        beginOcr(ocrCount);
+        setSlides(slides);
 
         try {
-          // Dynamic import keeps the ~2 MB tesseract.js bundle out of the
-          // initial app chunk.
           const { runOcr, isWorkerReady } = await import("@/lib/ocr");
 
-          // Worker already initialised this session → skip the download banner
           if (isWorkerReady()) {
-            tickOcr(0); // ocrStatus → "running" immediately
+            tickOcr(0); // skip "loading_engine" banner on repeat uploads
           }
 
           let completed = 0;
           for (const slide of slides) {
             if (!slide.needsOcr) continue;
-
-            // Signal the current slide number BEFORE recognising
-            tickOcr(completed); // ocrStatus → "running", resets sub-progress
-
+            tickOcr(completed);
             const text = await runOcr(
               slide.imageDataUrl,
               (p) => setSlideOcrProgress(p)
             );
-
             updateSlideOcr(slide.slideNumber, text);
             completed++;
           }
 
-          finishOcr(); // ocrStatus → "done" → carousel becomes visible
+          // ── Phase 2b: layout classification (post-OCR) ────────────────
+          // Use the store's latest slides so rawText includes OCR results.
+          const { classifyLayout } = await import("@/lib/layoutClassifier");
+          const latestSlides = useDeckStore.getState().slides;
+          const layoutResults = await Promise.all(
+            latestSlides.map(async (s) => ({
+              slideNumber: s.slideNumber,
+              label: await classifyLayout(s),
+            }))
+          );
+          setSlideLayouts(layoutResults);
+
+          finishOcr(); // ocrStatus → "done" → carousel appears with labels set
         } catch (err) {
           setError(
             err instanceof Error ? err.message : "OCR processing failed."
           );
         }
       } else {
-        setSlides(slides); // No OCR needed — go straight to carousel
+        // ── Phase 2b (no-OCR path): classify before committing to store ──
+        // Classify from the slides array directly (rawText is already final).
+        // setSlides is called AFTER so the carousel appears with labels ready.
+        const { classifyLayout } = await import("@/lib/layoutClassifier");
+        const layoutResults = await Promise.all(
+          slides.map(async (s) => ({
+            slideNumber: s.slideNumber,
+            label: await classifyLayout(s),
+          }))
+        );
+        const labelMap = new Map(
+          layoutResults.map((r) => [r.slideNumber, r.label])
+        );
+        // Embed labels before the store commit so a single render sees both
+        setSlides(slides.map((s) => ({ ...s, layoutLabel: labelMap.get(s.slideNumber) })));
       }
     } catch (err) {
       setError(
@@ -229,7 +255,10 @@ export default function UploadScreen({ onSwitchTab }: Props) {
 
       {status === "error" && error && (
         <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4">
-          <AlertCircle size={15} className="text-red-400 mt-0.5 flex-shrink-0" />
+          <AlertCircle
+            size={15}
+            className="text-red-400 mt-0.5 flex-shrink-0"
+          />
           <p className="text-xs text-red-300 leading-relaxed">{error}</p>
         </div>
       )}

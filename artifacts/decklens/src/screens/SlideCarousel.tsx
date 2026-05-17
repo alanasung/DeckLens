@@ -2,11 +2,24 @@ import { useCallback, useEffect } from "react";
 import useEmblaCarousel from "embla-carousel-react";
 import { ArrowLeft, ArrowRight, ScanText } from "lucide-react";
 import { useDeckStore } from "@/store/deckStore";
-import type { Tab } from "@/types";
+import type { Tab, LayoutLabel } from "@/types";
 
 interface Props {
   onSwitchTab: (tab: Tab) => void;
 }
+
+// ── Layout badge config ────────────────────────────────────────────────────
+const LAYOUT_BADGE: Record<
+  LayoutLabel,
+  { bg: string; label: string }
+> = {
+  title:           { bg: "bg-slate-500/90",   label: "title"   },
+  one_idea:        { bg: "bg-emerald-500/90",  label: "one idea" },
+  dense_paragraph: { bg: "bg-red-500/90",      label: "dense"   },
+  chart_or_data:   { bg: "bg-purple-500/90",   label: "chart"   },
+  team:            { bg: "bg-orange-500/90",   label: "team"    },
+  other:           { bg: "bg-slate-600/90",    label: "other"   },
+};
 
 export default function SlideCarousel({ onSwitchTab }: Props) {
   const { slides, activeSlideIndex, setActiveSlideIndex, reset } =
@@ -63,28 +76,47 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
         <div className="flex touch-pan-y">
           {slides.map((slide, i) => {
             const aspectRatio = slide.height / slide.width;
+            const layoutBadge = slide.layoutLabel
+              ? LAYOUT_BADGE[slide.layoutLabel]
+              : null;
+
             return (
               <div key={slide.slideNumber} className="min-w-full px-4">
                 <div
                   className="relative w-full rounded-xl overflow-hidden shadow-xl bg-slate-800"
-                  style={{ paddingBottom: `${(aspectRatio * 100).toFixed(2)}%` }}
+                  style={{
+                    paddingBottom: `${(aspectRatio * 100).toFixed(2)}%`,
+                  }}
                 >
                   <img
                     src={slide.imageDataUrl}
                     alt={`Slide ${slide.slideNumber}`}
                     className="absolute inset-0 w-full h-full object-cover"
-                    loading={Math.abs(i - activeSlideIndex) <= 1 ? "eager" : "lazy"}
+                    loading={
+                      Math.abs(i - activeSlideIndex) <= 1 ? "eager" : "lazy"
+                    }
                     draggable={false}
                   />
-                  {/* Provenance badge — shown whenever OCR was needed, even after text is filled */}
-                  {slide.needsOcr && (
-                    <div className="absolute top-2 right-2 flex items-center gap-1 bg-amber-500/90 rounded px-1.5 py-0.5">
-                      <ScanText size={10} className="text-amber-950" />
-                      <span className="text-[10px] font-semibold text-amber-950">
+
+                  {/* Badge stack — top-right corner, stacked vertically */}
+                  <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
+                    {/* Layout label badge */}
+                    {layoutBadge && (
+                      <span
+                        className={`${layoutBadge.bg} text-white text-[10px] font-semibold px-1.5 py-0.5 rounded`}
+                      >
+                        {layoutBadge.label}
+                      </span>
+                    )}
+
+                    {/* OCR provenance badge */}
+                    {slide.needsOcr && (
+                      <span className="bg-amber-500/90 text-amber-950 text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1">
+                        <ScanText size={10} />
                         {slide.ocrUsed ? "OCR" : "No text layer"}
                       </span>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -118,13 +150,10 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
       <div className="mx-4 mt-3 flex-1 min-h-0">
         <div className="h-full rounded-xl bg-slate-800 border border-slate-700 p-3 overflow-y-auto">
           {currentSlide?.rawText ? (
-            // Text available — either from PDF layer or OCR
             <p className="text-xs text-slate-400 leading-relaxed whitespace-pre-wrap">
               {currentSlide.rawText}
             </p>
           ) : currentSlide?.needsOcr ? (
-            // needsOcr but no rawText yet (shouldn't reach here in practice,
-            // since carousel only shows after OCR is done — kept as a safe fallback)
             <p className="text-xs text-amber-400/70 italic leading-relaxed">
               No text layer detected on this slide.
             </p>

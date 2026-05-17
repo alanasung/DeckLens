@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { LayoutLabel } from "@/types";
 
 export interface Slide {
   slideNumber: number;
@@ -7,7 +8,8 @@ export interface Slide {
   width: number;
   height: number;
   needsOcr: boolean;
-  ocrUsed?: boolean; // true once OCR has populated rawText; needsOcr stays true for provenance
+  ocrUsed?: boolean;      // true once OCR has populated rawText; needsOcr stays true for provenance
+  layoutLabel?: LayoutLabel; // set after heuristic classification
 }
 
 export type ParseStatus = "idle" | "parsing" | "done" | "error";
@@ -39,6 +41,8 @@ interface DeckActions {
   setSlideOcrProgress: (p: number) => void;
   updateSlideOcr: (slideNumber: number, text: string) => void;
   finishOcr: () => void;
+  // Layout classification action
+  setSlideLayouts: (labels: { slideNumber: number; label: LayoutLabel }[]) => void;
   reset: () => void;
 }
 
@@ -77,7 +81,6 @@ export const useDeckStore = create<DeckStore>((set) => ({
     set({
       status: "error",
       error,
-      // Reset OCR state so any in-progress OCR overlay is dismissed
       ocrStatus: "idle",
       currentSlideOcrProgress: 0,
     }),
@@ -113,6 +116,19 @@ export const useDeckStore = create<DeckStore>((set) => ({
 
   finishOcr: () =>
     set({ ocrStatus: "done", currentSlideOcrProgress: 0 }),
+
+  // ── Layout classification action ───────────────────────────────────────────
+
+  setSlideLayouts: (labels) => {
+    const labelMap = new Map(labels.map((l) => [l.slideNumber, l.label]));
+    set((s) => ({
+      slides: s.slides.map((slide) =>
+        labelMap.has(slide.slideNumber)
+          ? { ...slide, layoutLabel: labelMap.get(slide.slideNumber) }
+          : slide
+      ),
+    }));
+  },
 
   reset: () => set({ ...initialState }),
 }));
