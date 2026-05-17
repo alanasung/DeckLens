@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import type { DragEvent, ChangeEvent } from "react";
 import { Upload, FileText, X } from "lucide-react";
 
 export default function UploadScreen() {
@@ -6,17 +7,17 @@ export default function UploadScreen() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  function handleDragOver(e: React.DragEvent) {
+  function handleDragOver(e: DragEvent) {
     e.preventDefault();
     setIsDragOver(true);
   }
 
-  function handleDragLeave(e: React.DragEvent) {
+  function handleDragLeave(e: DragEvent) {
     e.preventDefault();
     setIsDragOver(false);
   }
 
-  function handleDrop(e: React.DragEvent) {
+  function handleDrop(e: DragEvent) {
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files[0];
@@ -25,7 +26,7 @@ export default function UploadScreen() {
     }
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (file) setSelectedFile(file);
     e.target.value = "";

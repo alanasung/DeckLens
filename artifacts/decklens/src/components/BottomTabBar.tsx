@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { Upload, BarChart2, Info } from "lucide-react";
 import type { Tab } from "@/types";
 
@@ -6,7 +7,7 @@ interface BottomTabBarProps {
   onTabChange: (tab: Tab) => void;
 }
 
-const tabs: { id: Tab; label: string; Icon: React.ComponentType<{ size?: number; strokeWidth?: number }> }[] = [
+const tabs: { id: Tab; label: string; Icon: ComponentType<{ size?: number; strokeWidth?: number }> }[] = [
   { id: "upload", label: "Upload", Icon: Upload },
   { id: "results", label: "Results", Icon: BarChart2 },
   { id: "about", label: "About", Icon: Info },
