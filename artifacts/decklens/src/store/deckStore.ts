@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { LayoutLabel, SectionId, SectionAnalysis } from "@/types";
+import type { LayoutLabel, SectionId, SectionAnalysis, FinancialAnalysis } from "@/types";
 
 export interface Slide {
   slideNumber: number;
@@ -26,11 +26,13 @@ interface DeckState {
   // OCR phase
   ocrStatus: OcrStatus;
   ocrProgress: { current: number; total: number };
-  currentSlideOcrProgress: number; // 0.0–1.0 sub-progress within current OCR slide
+  currentSlideOcrProgress: number;
   // Section-detection phase
   sectionsStatus: SectionsStatus;
   modelLoadProgress: { loaded: number; total: number };
   sectionAnalysis: SectionAnalysis | null;
+  // Financial extraction (synchronous, no loading phase)
+  financialAnalysis: FinancialAnalysis | null;
 }
 
 interface DeckActions {
@@ -47,13 +49,15 @@ interface DeckActions {
   setSlideOcrProgress: (p: number) => void;
   updateSlideOcr: (slideNumber: number, text: string) => void;
   finishOcr: () => void;
-  // Layout classification action
+  // Layout classification
   setSlideLayouts: (labels: { slideNumber: number; label: LayoutLabel }[]) => void;
   // Section-detection actions
   beginSectionAnalysis: (modelAlreadyReady: boolean) => void;
   setModelReady: () => void;
   tickModelLoad: (loaded: number, total: number) => void;
   setSectionAnalysis: (analysis: SectionAnalysis) => void;
+  // Financial extraction action
+  setFinancialAnalysis: (analysis: FinancialAnalysis) => void;
   reset: () => void;
 }
 
@@ -72,6 +76,7 @@ const initialState: DeckState = {
   sectionsStatus: "idle",
   modelLoadProgress: { loaded: 0, total: 0 },
   sectionAnalysis: null,
+  financialAnalysis: null,
 };
 
 export const useDeckStore = create<DeckStore>((set) => ({
@@ -95,7 +100,6 @@ export const useDeckStore = create<DeckStore>((set) => ({
     set({
       status: "error",
       error,
-      // Reset all in-progress phase states so overlays are dismissed
       ocrStatus: "idle",
       currentSlideOcrProgress: 0,
       sectionsStatus: "idle",
@@ -103,7 +107,7 @@ export const useDeckStore = create<DeckStore>((set) => ({
 
   setActiveSlideIndex: (activeSlideIndex) => set({ activeSlideIndex }),
 
-  // ── OCR actions ────────────────────────────────────────────────────────────
+  // ── OCR ──────────────────────────────────────────────────────────────────
 
   beginOcr: (total) =>
     set({
@@ -133,7 +137,7 @@ export const useDeckStore = create<DeckStore>((set) => ({
   finishOcr: () =>
     set({ ocrStatus: "done", currentSlideOcrProgress: 0 }),
 
-  // ── Layout classification action ───────────────────────────────────────────
+  // ── Layout classification ─────────────────────────────────────────────────
 
   setSlideLayouts: (labels) => {
     const labelMap = new Map(labels.map((l) => [l.slideNumber, l.label]));
@@ -146,7 +150,7 @@ export const useDeckStore = create<DeckStore>((set) => ({
     }));
   },
 
-  // ── Section-detection actions ──────────────────────────────────────────────
+  // ── Section detection ─────────────────────────────────────────────────────
 
   beginSectionAnalysis: (modelAlreadyReady) =>
     set({
@@ -161,6 +165,10 @@ export const useDeckStore = create<DeckStore>((set) => ({
 
   setSectionAnalysis: (sectionAnalysis) =>
     set({ sectionAnalysis, sectionsStatus: "done" }),
+
+  // ── Financial extraction ──────────────────────────────────────────────────
+
+  setFinancialAnalysis: (financialAnalysis) => set({ financialAnalysis }),
 
   reset: () => set({ ...initialState }),
 }));

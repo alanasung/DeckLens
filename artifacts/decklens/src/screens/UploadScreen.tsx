@@ -39,12 +39,12 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     setModelReady,
     tickModelLoad,
     setSectionAnalysis,
+    setFinancialAnalysis,
     reset,
   } = useDeckStore();
 
   // ── Routing ────────────────────────────────────────────────────────────────
 
-  // Carousel: parsing, OCR, and section analysis all complete
   if (
     status === "done" &&
     (ocrStatus === "idle" || ocrStatus === "done") &&
@@ -53,7 +53,7 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     return <SlideCarousel onSwitchTab={onSwitchTab} />;
   }
 
-  // Section-analysis overlay (shown after OCR finishes, before carousel)
+  // Section-analysis overlay (shown after OCR, before carousel)
   if (
     status === "done" &&
     (ocrStatus === "idle" || ocrStatus === "done") &&
@@ -61,7 +61,7 @@ export default function UploadScreen({ onSwitchTab }: Props) {
   ) {
     const { loaded, total } = modelLoadProgress;
     const loadedMB = (loaded / 1_048_576).toFixed(1);
-    const totalMB  = (total  / 1_048_576).toFixed(1);
+    const totalMB = (total / 1_048_576).toFixed(1);
     const modelPct = total > 0 ? (loaded / total) * 100 : 0;
 
     return (
@@ -104,7 +104,7 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     );
   }
 
-  // OCR overlay (shown while OCR is in progress)
+  // OCR overlay
   if (
     status === "done" &&
     (ocrStatus === "loading_engine" || ocrStatus === "running")
@@ -177,14 +177,14 @@ export default function UploadScreen({ onSwitchTab }: Props) {
 
       if (ocrCount > 0) {
         // ── Phase 2a: OCR ─────────────────────────────────────────────
-        beginOcr(ocrCount); // ocrStatus → "loading_engine"; sets before setSlides
-        setSlides(slides);  // status → "done"; carousel still blocked by ocrStatus
+        beginOcr(ocrCount);
+        setSlides(slides);
 
         try {
           const { runOcr, isWorkerReady } = await import("@/lib/ocr");
 
           if (isWorkerReady()) {
-            tickOcr(0); // skip "loading_engine" banner on repeat uploads
+            tickOcr(0);
           }
 
           let completed = 0;
@@ -199,7 +199,7 @@ export default function UploadScreen({ onSwitchTab }: Props) {
             completed++;
           }
 
-          // ── Phase 2b: layout classification (post-OCR) ─────────────
+          // ── Phase 2b: layout classification (post-OCR) ────────────────
           const { classifyLayout } = await import("@/lib/layoutClassifier");
           const latestSlides = useDeckStore.getState().slides;
           const layoutResults = await Promise.all(
@@ -210,14 +210,12 @@ export default function UploadScreen({ onSwitchTab }: Props) {
           );
           setSlideLayouts(layoutResults);
 
-          // ── Phase 3: section detection ────────────────────────────────
-          // Set sectionsStatus BEFORE finishOcr so the transition from OCR
-          // overlay to sections overlay is seamless (no carousel flash).
+          // ── Phase 3: section + financial analysis ─────────────────────
           const { isEmbedderReady } = await import("@/lib/embeddings");
           beginSectionAnalysis(isEmbedderReady());
           finishOcr(); // ocrStatus → "done"; sections overlay now visible
 
-          await runSectionAnalysis();
+          await runSectionAndFinancialAnalysis();
         } catch (err) {
           setError(
             err instanceof Error ? err.message : "Processing failed."
@@ -234,15 +232,16 @@ export default function UploadScreen({ onSwitchTab }: Props) {
         );
         const labelMap = new Map(layoutResults.map((r) => [r.slideNumber, r.label]));
 
-        // ── Phase 3 (no-OCR path): section detection ───────────────────
-        // Set sectionsStatus BEFORE setSlides to block carousel until done.
+        // ── Phase 3 (no-OCR path): section + financial analysis ────────
         const { isEmbedderReady } = await import("@/lib/embeddings");
         beginSectionAnalysis(isEmbedderReady());
 
         // Commit slides with layout labels; carousel blocked by sectionsStatus
-        setSlides(slides.map((s) => ({ ...s, layoutLabel: labelMap.get(s.slideNumber) })));
+        setSlides(
+          slides.map((s) => ({ ...s, layoutLabel: labelMap.get(s.slideNumber) }))
+        );
 
-        await runSectionAnalysis();
+        await runSectionAndFinancialAnalysis();
       }
     } catch (err) {
       setError(
@@ -251,22 +250,31 @@ export default function UploadScreen({ onSwitchTab }: Props) {
     }
   }
 
-  /** Runs section analysis using slides currently in the store.
-   *  Assumes beginSectionAnalysis() has already been called. */
-  async function runSectionAnalysis() {
+  /**
+   * Runs section detection + financial extraction using the slides currently
+   * in the store.  Assumes beginSectionAnalysis() has already been called.
+   * Financial extraction is synchronous so it adds no UI phase — it completes
+   * before setSectionAnalysis() opens the carousel.
+   */
+  async function runSectionAndFinancialAnalysis() {
     const { initEmbedder, isEmbedderReady } = await import("@/lib/embeddings");
     const { detectSections } = await import("@/lib/sectionDetector");
+    const { extractFinancials } = await import("@/lib/financialExtractor");
 
     if (!isEmbedderReady()) {
-      // First-time model download — progress events update the store
       await initEmbedder((loaded, total) => tickModelLoad(loaded, total));
       setModelReady(); // sectionsStatus → "analyzing"
     }
-    // isEmbedderReady() is now true in all branches
 
-    const slidesToAnalyse = useDeckStore.getState().slides;
-    const analysis = await detectSections(slidesToAnalyse);
-    setSectionAnalysis(analysis); // sectionsStatus → "done" → carousel visible
+    const slides = useDeckStore.getState().slides;
+    const sectionAnalysis = await detectSections(slides);
+
+    // Financial extraction is synchronous — runs immediately, no overlay needed.
+    // Store financial data BEFORE opening the carousel so the first render has it.
+    const financials = extractFinancials(slides);
+    setFinancialAnalysis(financials);
+
+    setSectionAnalysis(sectionAnalysis); // sectionsStatus → "done" → carousel opens
   }
 
   function handleDragOver(e: DragEvent) {
