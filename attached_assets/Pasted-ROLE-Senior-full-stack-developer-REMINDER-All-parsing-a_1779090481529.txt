@@ -1,0 +1,108 @@
+ROLE: Senior full-stack developer.
+
+REMINDER: All parsing and ML runs client-side in artifacts/decklens/. 
+Do not use, modify, or add to artifacts/api-server/ or any lib/* 
+packages. DeckLens is a static PWA — no backend involvement.
+
+GOAL: Extract financial signals from slide text — TAM/SAM/SOM mentions, 
+funding ask amount and round, use-of-funds breakdown, revenue 
+projections, and flag any hockey-stick growth patterns. Pure regex and 
+heuristics, no ML for this step.
+
+CONTEXT: DeckLens now has slide text (from PDF or OCR), layout labels, 
+and Sequoia section detection. We need structured financial extraction 
+to power the Financials pillar of the score in Prompt 7. The financial 
+analysis runs after section detection completes and reads the full 
+text of all slides combined.
+
+MUST-HAVES:
+- Create src/lib/financialExtractor.ts
+- Export PATTERNS constant at top of file with all regex patterns 
+  named clearly:
+  - DOLLAR_AMOUNT — matches $X, $X.XX, $XK, $XM, $XB, "X million", 
+    "X billion", "X thousand", and variations with commas
+  - PERCENTAGE — matches X% and "X percent"
+  - TAM_KEYWORD — case-insensitive "TAM", "total addressable market"
+  - SAM_KEYWORD — "SAM", "serviceable addressable market"
+  - SOM_KEYWORD — "SOM", "serviceable obtainable market"
+  - FUNDING_ASK_TRIGGER — "raising", "seeking", "ask of", "round of", 
+    "looking for", "in this round"
+  - ROUND_NAMES — "pre-seed", "seed", "series A", "series B", 
+    "series C", "bridge", "convertible"
+  - USE_OF_FUNDS_TRIGGER — "use of funds", "use of proceeds", 
+    "allocation", "how we'll spend"
+  - PROJECTION_KEYWORDS — "projection", "forecast", "ARR", "revenue", 
+    "growth"
+- Export the main function:
+  extractFinancials(slides: Slide[]): FinancialAnalysis
+  where FinancialAnalysis = {
+    dollarsFound: Array<{ slideNumber: number; raw: string; valueUsd: 
+      number }>,  // normalized to a USD number where possible
+    percentagesFound: Array<{ slideNumber: number; raw: string; value: 
+      number }>,
+    tamSamSom: {
+      tam: { slideNumber: number; valueUsd: number; raw: string } | null,
+      sam: { ... } | null,
+      som: { ... } | null,
+    },
+    fundingAsk: {
+      slideNumber: number;
+      amountUsd: number | null;
+      raw: string;
+      round: string | null;  // e.g. "Seed", "Series A"
+    } | null,
+    useOfFunds: {
+      slideNumber: number;
+      breakdown: Array<{ label: string; percentage: number }>;  // 
+        e.g. [{label: "engineering", percentage: 40}, ...]
+    } | null,
+    hockeyStickFlag: {
+      detected: boolean;
+      reason: string;  // human-readable explanation
+      slideNumber: number | null;
+    },
+    signals: string[],  // human-readable summary of what was found, 
+                         //   used by scoring + results UI
+  }
+- Implement helpers in the same file:
+  - normalizeDollarToUsd(raw: string): number | null  // "$5M" → 
+    5_000_000, "2.5 billion" → 2_500_000_000
+  - findOnSlideNearKeyword(slides, slideNumber, keywordPattern, 
+    valuePattern): finds a value within the same slide as a keyword
+  - hockey-stick logic: scan for sequences of revenue projections 
+    over multiple years. Flag if any year-over-year jump exceeds 5x. 
+    Suppress the flag if any nearby slide mentions current revenue 
+    > $0 (i.e., the projection has a real anchor).
+- Add to the store:
+  - financialAnalysis: FinancialAnalysis | null
+  - setFinancialAnalysis(analysis: FinancialAnalysis)
+- Run financial extraction in UploadScreen pipeline IMMEDIATELY after 
+  detectSections() completes. It's synchronous (regex only) so no 
+  loading phase needed.
+- In SlideCarousel, add a small "💰" or finance icon badge to any 
+  slide where the financial extractor found something (i.e., slide 
+  number appears in dollarsFound, tamSamSom, fundingAsk, or 
+  useOfFunds). Tap the badge → expandable details popover.
+
+CONSTRAINTS:
+- Pure regex + string heuristics — no ML
+- Keep all PATTERNS at the top of the file for easy tuning
+- Do NOT modify embeddings.ts, sectionDetector.ts, or layoutClassifier.ts
+- Handle edge cases: "$1.5M" vs "$1.5 million" vs "1.5M" (no dollar 
+  sign, only matched when near financial keywords to avoid false 
+  positives)
+- For dollar normalization: assume "K" = 1_000, "M" = 1_000_000, 
+  "B" = 1_000_000_000; "million" / "billion" / "thousand" same
+- Hockey-stick detection should be conservative — false positives 
+  are worse than misses here, since this directly subtracts points 
+  in the scoring rubric
+
+OUTPUT FORMAT: Propose:
+  (a) the FULL regex pattern list with example matches for each (this 
+      is the most fragile part — review carefully)
+  (b) the normalizeDollarToUsd implementation strategy and edge cases
+  (c) the hockey-stick detection algorithm in pseudocode
+  (d) the financial badge design in the carousel (icon, color, what 
+      the tap-to-expand popover shows)
+Wait for approval. Pay special attention to the regex patterns — bad 
+patterns here mean garbage scoring later.
