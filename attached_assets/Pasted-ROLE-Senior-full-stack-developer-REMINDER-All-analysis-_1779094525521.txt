@@ -1,0 +1,120 @@
+ROLE: Senior full-stack developer.
+
+REMINDER: All analysis runs client-side in artifacts/decklens/. Do not
+use, modify, or add to artifacts/api-server/ or any lib/* packages.
+DeckLens is a static PWA.
+
+GOAL: Combine all analysis modules (layout, sections, financials) into
+a final 0–100 score with three pillar breakdowns. Render the result
+as a mobile-style bottom sheet with smooth spring animation. This is
+the headline output of the entire app.
+
+CONTEXT: The store now contains slides[] (with layoutLabel and OCR
+provenance), sectionAnalysis (Sequoia coverage), and
+financialAnalysis (TAM/SAM/SOM, funding ask, use of funds, hockey
+stick flag). All analysis is done by the time the user reaches the
+carousel. The "See evaluation →" CTA in the carousel switches the
+active tab to Results, which is currently a placeholder. We now
+build the actual Results experience.
+
+MUST-HAVES:
+- Create src/lib/scoring.ts with:
+  - SCORING_CONFIG constant at the top with ALL weights, easily tunable
+  - scoreStorytelling(deck): { score: number; max: 35; issues: Issue[] }
+  - scoreBusiness(deck): { score: number; max: 40; issues: Issue[] }
+  - scoreFinancials(deck): { score: number; max: 25; issues: Issue[] }
+  - scoreDeck(deck): { total, storytelling, business, financials, label }
+    where label is a qualitative tag: "Excellent" (90+), "Solid" (70–89),
+    "Needs work" (50–69), "Rough" (<50)
+  - Issue = { id: string; pillar: "storytelling"|"business"|"financials";
+              severity: "low"|"medium"|"high";
+              message: string;  // e.g. "Slide 4: dense paragraph (87 words)"
+              slideNumber: number | null }
+
+- Storytelling (35 pts):
+  - 10-20-30 compliance (10 pts): full points if 8 ≤ slideCount ≤ 12;
+    half points if 6 ≤ slideCount ≤ 14; 0 otherwise. Generate an issue
+    when not full.
+  - One-idea-per-slide (15 pts): subtract 2 pts per slide with
+    layoutLabel === "dense_paragraph", floor at 0. Generate an issue
+    per dense slide with the slide number.
+  - Airport test (10 pts): full points if Problem AND Solution AND
+    Business Model sections are ALL detected in the first 5 slides;
+    half points if 2 of 3; otherwise 0. Generate an issue for any
+    missing one.
+
+- Business Fundamentals (40 pts):
+  - 4 pts per Sequoia section detected in sectionsPresent (max 40).
+  - Generate an issue for each section in sectionsMissing.
+
+- Financials (25 pts):
+  - Funding ask specific (10 pts): full if fundingAsk?.amountUsd is
+    non-null AND fundingAsk?.round is non-null; half if only one of the
+    two; 0 if no fundingAsk at all. Generate issues for missing pieces.
+  - Use of funds (5 pts): full if useOfFunds && breakdown.length >= 2;
+    half if breakdown.length === 1; 0 if null. Generate an issue if missing.
+  - TAM/SAM/SOM present (5 pts): full if all 3 present; ~3.3 each
+    weighted; 0 if none. Generate an issue per missing one.
+  - No hockey-stick flag (5 pts): full if !hockeyStickFlag.detected;
+    0 if detected. Generate an issue with the flag reason if detected.
+
+- All scoring is synchronous, runs at render time in ResultsScreen
+  (reads from store via useDeckStore selector).
+
+RESULTS UI:
+- Replace the placeholder ResultsScreen entirely.
+- Empty state: if no deck has been analyzed yet (status !== "done" OR
+  sectionAnalysis is null), show a friendly empty state with a CTA
+  "← Go to Upload" that switches to the upload tab.
+- Analyzed state: render a bottom-sheet-style layout:
+  - Top: large total score in tabular-nums font (e.g., "72") with
+    "/ 100" smaller next to it
+  - Below score: qualitative label ("Solid pitch", etc.) in accent color
+  - Three pillar cards stacked:
+    - Storytelling 28/35 with animated indigo bar fill
+    - Business 32/40 with animated emerald bar fill
+    - Financials 12/25 with animated amber bar fill
+    - Each card has a "▼ N issues" expandable section
+  - Each expanded issue shows message + a "→ Slide N" link (if slideNumber
+    is non-null) that switches to Upload tab AND scrolls the carousel
+    to that slide via setActiveSlideIndex
+  - Bottom: "← Analyze another deck" button that calls reset() and
+    switches to Upload tab
+
+ANIMATION:
+- Install framer-motion (only for this milestone; results UI is the
+  one place sophisticated motion is worth the bundle cost)
+- When the user lands on Results from the carousel "See evaluation →"
+  CTA, the pillar cards stagger-fade-in from below (0.1s offset, spring
+  transition)
+- The bar fills animate from 0% to their target width over 0.8s with
+  easeOut
+- The score number counts up from 0 to total over 0.6s
+
+CONSTRAINTS:
+- Do NOT modify any of the analysis modules (pdfParser, ocr,
+  layoutClassifier, embeddings, sequoiaSections, sectionDetector,
+  financialExtractor) — only consume their outputs.
+- All scoring logic in scoring.ts. ResultsScreen only consumes the
+  scored output and renders.
+- Keep SCORING_CONFIG at the top of scoring.ts so every threshold is
+  one location.
+- Issue messages should be specific and actionable. "Slide 4: dense
+  paragraph (87 words)" is good. "Storytelling needs work" is bad.
+- The bottom sheet does NOT need to slide up from below (we're already
+  on a dedicated tab) — but the staggered card entrance + bar fills
+  should still happen on tab switch.
+
+OUTPUT FORMAT: Propose:
+  (a) the exact SCORING_CONFIG values you'll use, with rationale for
+      each weight
+  (b) the full list of issue id slugs you'll generate (one per check)
+  (c) the framer-motion variants for the staggered entrance and the
+      bar fills (specs: stagger delay, spring stiffness/damping, fill
+      duration)
+  (d) the empty-state design for "no deck analyzed yet"
+  (e) how the "→ Slide N" link actually scrolls the carousel
+      (setActiveSlideIndex sets the index in the store; SlideCarousel
+      needs to react to external changes — verify this is wired
+      correctly or propose the small change needed)
+Wait for approval. Pay especially close attention to (a) and (e).
