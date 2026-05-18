@@ -225,6 +225,14 @@ export default function SlideCarousel({ onSwitchTab }: Props) {
     return () => { emblaApi.off("select", onSelect); };
   }, [emblaApi, onSelect]);
 
+  // Sync external activeSlideIndex changes → embla
+  // (e.g. "→ Slide N" link clicked from the Results tab)
+  useEffect(() => {
+    if (!emblaApi) return;
+    if (emblaApi.selectedScrollSnap() === activeSlideIndex) return;
+    emblaApi.scrollTo(activeSlideIndex);
+  }, [emblaApi, activeSlideIndex]);
+
   const scrollTo = useCallback(
     (index: number) => emblaApi?.scrollTo(index),
     [emblaApi]

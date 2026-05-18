@@ -12,7 +12,7 @@ function App() {
 
   const screenMap: Record<Tab, ReactElement> = {
     upload: <UploadScreen onSwitchTab={setActiveTab} />,
-    results: <ResultsScreen />,
+    results: <ResultsScreen onSwitchTab={setActiveTab} />,
     about: <AboutScreen />,
   };
 
