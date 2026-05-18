@@ -1,0 +1,279 @@
+ROLE: Senior frontend developer specializing in motion design and 
+production PWAs.
+
+REMINDER: All ML and parsing already work and runs client-side in 
+artifacts/decklens/. Do NOT touch any file in src/lib/ except for 
+hardcoded color audits. Do NOT modify the analysis pipeline, store 
+actions, or any business logic. This is a pure UI/UX pass.
+
+GOAL: Repaint DeckLens with a deep-space / observatory aesthetic, add 
+a landing page as the new entry point, and introduce subtle ambient 
+motion throughout. Target a "NASA mission page" or "Linear marketing 
+site" feel — intentional, restrained, motion-as-atmosphere rather 
+than motion-as-content. Mobile-first; animations must not jank on a 
+mid-range phone.
+
+CONTEXT: Current palette uses Tailwind indigo-500 primary on slate-900 
+dark, which reads as default AI-template. We want to swap to a deep-
+space palette with cyan + nebula-violet accents, add a landing page 
+with an animated starfield + slow nebula gradient + a slowly rotating 
+glowing orb, and re-skin progress indicators as orbital telemetry. 
+The existing 3 tabs (Upload, Results, About) stay, but a new landing 
+view sits in front of them.
+
+═══════════════════════════════════════════════════════════════
+PART 1 — PALETTE
+═══════════════════════════════════════════════════════════════
+
+Update src/index.css with these new CSS variable values (replace the 
+existing :root and .dark blocks; keep all variable names the same so 
+all consumers update automatically):
+
+  --background:       225 50% 4%      # deep space, near-black with blue
+  --foreground:       210 15% 95%     # off-white
+  --border:           225 25% 18%
+  --card:             225 30% 9%      # raised surface
+  --card-foreground:  210 15% 95%
+  --card-border:      225 25% 18%
+  --popover:          225 30% 9%
+  --popover-foreground: 210 15% 95%
+  --popover-border:   225 25% 18%
+  --primary:          190 95% 60%     # plasma cyan
+  --primary-foreground: 225 50% 4%
+  --secondary:        225 30% 12%
+  --secondary-foreground: 210 15% 95%
+  --muted:            225 25% 11%
+  --muted-foreground: 220 12% 55%
+  --accent:           280 70% 65%     # nebula violet — used sparingly
+  --accent-foreground: 210 15% 95%
+  --destructive:      355 75% 60%
+  --destructive-foreground: 0 0% 100%
+  --input:            225 25% 18%
+  --ring:             190 95% 60%
+  --chart-1:          190 95% 60%     # cyan
+  --chart-2:          280 70% 65%     # violet
+  --chart-3:          35 90% 60%      # amber (warm telemetry)
+  --chart-4:          150 60% 55%     # mint green (positive)
+  --chart-5:          355 75% 60%     # red (warning)
+
+Status colors (add as new variables in :root):
+  --status-excellent: 150 60% 55%
+  --status-solid:     190 95% 60%
+  --status-needswork: 35 90% 60%
+  --status-rough:     355 75% 60%
+
+═══════════════════════════════════════════════════════════════
+PART 2 — LANDING PAGE
+═══════════════════════════════════════════════════════════════
+
+Create src/screens/LandingScreen.tsx. This becomes the default view 
+on app load. The existing 3-tab layout (Upload / Results / About) 
+appears only after the user clicks "Begin analysis" on the landing.
+
+Layout (mobile-first, fits 420px width):
+- Full-bleed dark background with the animated starfield + nebula 
+  (see PART 3 for the canvas component — landing reuses it)
+- Top: tiny "DECKLENS" wordmark in mono-letterspaced caps, muted color
+- Middle (vertically centered):
+  - "DeckLens" — large display text, ~48px on mobile, tight letter-
+    spacing, in primary cyan
+  - Tagline: "Pitch deck evaluation. Entirely on your device." — 
+    18px, muted color, max 2 lines
+  - A pulsing dot + small text: "● Running locally" — pulse is a 
+    gentle 2s cycle, dot is cyan
+- Bottom:
+  - Primary CTA: "Begin analysis →" — solid cyan background, dark text, 
+    rounded-2xl, with a subtle inner glow (box-shadow: 0 0 20px 
+    rgba(cyan, 0.3))
+  - Secondary CTA: "How it works" — ghost button, opens About tab
+  - Below CTAs, tiny copy: "No uploads. No tracking. Models run in 
+    your browser."
+
+State management: add a "hasEnteredApp: boolean" to deckStore (default 
+false). Set true when user clicks "Begin analysis →". App.tsx renders 
+LandingScreen when hasEnteredApp === false, else renders the existing 
+3-tab layout.
+
+═══════════════════════════════════════════════════════════════
+PART 3 — AMBIENT MOTION (the moving background)
+═══════════════════════════════════════════════════════════════
+
+Create src/components/SpaceBackground.tsx — a fixed-position canvas 
+component that sits behind everything. Use the HTML5 Canvas API 
+directly (no libraries) for performance.
+
+Components of the background, all in one canvas:
+
+(a) Nebula gradient — VERY slow drift, layered:
+  - Two large radial gradients: one violet (hsl 280 70% 25%, 30% 
+    opacity at center fading to 0), one cyan-blue (hsl 200 70% 25%, 
+    25% opacity fading to 0)
+  - Each radial center drifts in a slow Lissajous-like path with a 
+    period of 20–30 seconds, so the user never sees a repeating loop 
+    in normal viewing
+  - Composited with "screen" or "lighter" blend mode for soft glow
+
+(b) Starfield — three layers for parallax depth:
+  - Layer 1: 80 tiny dots (1px), opacity 0.3–0.6, mostly static
+  - Layer 2: 30 medium dots (1.5px), opacity 0.5–0.8, drift VERY 
+    slowly leftward (1px / 2 seconds)
+  - Layer 3: 8 bright dots (2px) that TWINKLE — each has its own 
+    randomized 4–8s opacity cycle, offset so they twinkle at 
+    different times
+  - Star positions are randomized once on mount, then cached. Star 
+    sizes/opacities update per frame.
+
+(c) Glowing orb — abstract, not a planet:
+  - Single soft circular gradient (cyan core fading to violet edge 
+    fading to transparent), positioned bottom-right corner, 
+    ~120px diameter
+  - Slowly orbits in a small ellipse (60s period)
+  - Has a subtle outer ring (1px stroke at low opacity) that rotates 
+    independently at a different speed
+  - On mobile (<480px), the orb is smaller (~80px) and positioned to 
+    avoid CTAs
+
+Performance constraints:
+- Use requestAnimationFrame with a frame-cap of 30fps (not 60) — 
+  background motion doesn't need 60fps and halves CPU on mobile
+- Pause animation when document.hidden === true (tab not visible)
+- Pause animation when prefers-reduced-motion is set (accessibility — 
+  show static background instead)
+- Total canvas should be ≤ 5KB of code
+
+The SpaceBackground component is mounted ONCE at the App.tsx level, 
+behind all screens. It does NOT remount when navigating between 
+landing and tabs — the background is continuous.
+
+═══════════════════════════════════════════════════════════════
+PART 4 — RE-SKIN EXISTING UI
+═══════════════════════════════════════════════════════════════
+
+Audit ALL hardcoded Tailwind color classes across these files and 
+replace with semantic tokens:
+
+Files to audit (search for patterns like bg-indigo-*, text-amber-*, 
+bg-emerald-*, bg-slate-700, border-slate-*, etc.):
+- src/App.tsx
+- src/components/PhoneFrame.tsx
+- src/components/BottomTabBar.tsx
+- src/screens/UploadScreen.tsx
+- src/screens/SlideCarousel.tsx
+- src/screens/ResultsScreen.tsx
+- src/screens/AboutScreen.tsx
+
+Replacement rules:
+- bg-indigo-* → bg-primary
+- text-indigo-* → text-primary
+- bg-amber-* (OCR phase) → KEEP a distinct color: use chart-3 amber 
+  via arbitrary value `bg-[hsl(var(--chart-3))]`. The three pipeline 
+  phases (PDF / OCR / ML) should stay visually distinguishable.
+- bg-emerald-* / text-emerald-* → text-[hsl(var(--status-excellent))] 
+  for "good" states, primary cyan otherwise
+- bg-slate-900 / bg-slate-800 → bg-background or bg-card depending 
+  on context
+- border-slate-* → border-border
+- text-slate-400 → text-muted-foreground
+- text-white → text-foreground
+
+Special re-skins:
+
+(a) Pipeline progress overlay (UploadScreen):
+  - Replace the rectangular progress bar with a CIRCULAR orbital 
+    progress indicator: a 120px circle with a glowing dot tracing 
+    around it. Stroke path = SVG circle, dot = a smaller filled 
+    circle whose `strokeDashoffset` represents progress (standard 
+    SVG progress ring pattern)
+  - Phase colors via the orbit stroke: indigo→cyan (PDF), amber 
+    (OCR), violet (ML loading)
+  - The phase label ("Parsing slide 3 of 12") sits inside the ring
+
+(b) ResultsScreen — score number:
+  - On mount, the number counts up from 0 to total over 0.6s 
+    (already exists from Prompt 7; verify it still works)
+  - Add a one-time glow pulse on the score number when it finishes 
+    counting up: box-shadow grows from 0 to 30px cyan glow over 
+    0.4s, then settles to a steady 8px glow
+  - Use tabular-nums font-variant on the score number
+
+(c) ResultsScreen — pillar bars:
+  - All three bars use cyan (primary) — no rainbow
+  - Differentiation comes from a subtle SHIMMER animation: a thin 
+    bright line moves across each filled bar once on mount, then 
+    stops (linear-gradient with a moving position via @keyframes)
+  - Issue links ("→ Slide 4") use cyan, hover with a subtle glow
+
+(d) BottomTabBar:
+  - Active tab indicator: a small glowing cyan dot above the active 
+    icon, not a filled background. Pulse the dot gently (2s cycle).
+  - Inactive tabs: muted-foreground color
+  - Tab bar itself: bg-card with a 1px top border in border color
+
+(e) SlideCarousel section/layout/finance badges:
+  - All badge colors become muted variants (not vivid). Use the chart 
+    palette via `bg-[hsl(var(--chart-N)/0.15)]` for fills and 
+    `text-[hsl(var(--chart-N))]` for text — keeps semantic 
+    distinction without the rainbow saturation
+  - Section chip (top): violet via chart-2
+  - Layout badge: muted variant of the original color (just reduce 
+    opacity to 0.15 on background, full on text)
+  - Finance badge: cyan via chart-1
+
+═══════════════════════════════════════════════════════════════
+PART 5 — TYPOGRAPHY (small but impactful)
+═══════════════════════════════════════════════════════════════
+
+For the landing page "DeckLens" wordmark, the Results screen total 
+score, and other display-size text:
+- Add a display font: "Space Grotesk" via Google Fonts CDN in 
+  index.html (it's free, ~60KB, perfect for this aesthetic — 
+  geometric, slightly futuristic, used by Linear and others)
+- Add to index.css under @theme:
+    --app-font-display: 'Space Grotesk', 'Inter', sans-serif;
+- Apply via Tailwind: add to tailwind config or use 
+  `font-[var(--app-font-display)]` arbitrary values
+- Use Space Grotesk for: landing title, score number, pillar score 
+  numbers
+- Use Inter (existing) for everything else
+
+═══════════════════════════════════════════════════════════════
+CONSTRAINTS
+═══════════════════════════════════════════════════════════════
+
+- Do NOT modify any file in src/lib/ except for color audits (none 
+  expected there since lib files have no UI). Verify zero changes to 
+  lib/ before committing.
+- Do NOT change the store's analysis state shape, only add 
+  hasEnteredApp + setHasEnteredApp.
+- Do NOT use any animation library beyond what's already installed 
+  (framer-motion is in for Results, canvas is vanilla, CSS @keyframes 
+  for shimmer/pulse).
+- Mobile target: must be smooth on a mid-range phone. If the 
+  starfield + nebula + orb together push the main thread over 8ms 
+  per frame at 30fps on a Pixel 6, reduce star counts.
+- prefers-reduced-motion: respect it. Static background, no shimmer, 
+  no pulse, no count-up.
+- Do NOT install tsparticles, three.js, or any 3D/WebGL library. 
+  Canvas 2D only.
+
+═══════════════════════════════════════════════════════════════
+OUTPUT FORMAT
+═══════════════════════════════════════════════════════════════
+
+Propose your plan. The plan must include:
+
+  (a) The EXACT list of files you will create and modify (this is the 
+      most important review item — if the list exceeds 14 files, 
+      something is wrong)
+  (b) The SpaceBackground canvas implementation strategy — pseudocode 
+      for the render loop, star/orb/nebula structure, frame-cap 
+      approach
+  (c) The orbital progress ring SVG structure — show the math for 
+      strokeDasharray/strokeDashoffset based on progress percentage
+  (d) How hasEnteredApp persists (sessionStorage? Just in-memory 
+      store?) — if the user reloads, do they see the landing again? 
+      Propose your answer and rationale
+  (e) The font loading approach — link tag in index.html vs @import 
+      in CSS vs Vite's font handling — pick one and justify
+
+Wait for approval. Do not write any code until I approve the plan.
