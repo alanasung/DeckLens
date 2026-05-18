@@ -28,6 +28,8 @@ export default defineConfig({
         description:
           "Evaluate pitch decks with on-device ML — no data leaves your device.",
         display: "standalone",
+        start_url: "/",
+        scope: "/",
         theme_color: "#0F172A",
         background_color: "#0F172A",
         icons: [
@@ -35,11 +37,13 @@ export default defineConfig({
             src: "/icons/icon-192.png",
             sizes: "192x192",
             type: "image/png",
+            purpose: "any",
           },
           {
             src: "/icons/icon-512.png",
             sizes: "512x512",
             type: "image/png",
+            purpose: "any maskable",
           },
         ],
       },
