@@ -8,8 +8,8 @@ export interface Slide {
   width: number;
   height: number;
   needsOcr: boolean;
-  ocrUsed?: boolean;       // true once OCR has populated rawText; needsOcr stays for provenance
-  layoutLabel?: LayoutLabel; // set after heuristic classification
+  ocrUsed?: boolean;
+  layoutLabel?: LayoutLabel;
 }
 
 export type ParseStatus = "idle" | "parsing" | "done" | "error";
@@ -17,25 +17,24 @@ export type OcrStatus = "idle" | "loading_engine" | "running" | "done";
 export type SectionsStatus = "idle" | "loading_model" | "analyzing" | "done";
 
 interface DeckState {
+  hasEnteredApp: boolean;
   file: File | null;
   status: ParseStatus;
   progress: { current: number; total: number };
   error: string | null;
   slides: Slide[];
   activeSlideIndex: number;
-  // OCR phase
   ocrStatus: OcrStatus;
   ocrProgress: { current: number; total: number };
   currentSlideOcrProgress: number;
-  // Section-detection phase
   sectionsStatus: SectionsStatus;
   modelLoadProgress: { loaded: number; total: number };
   sectionAnalysis: SectionAnalysis | null;
-  // Financial extraction (synchronous, no loading phase)
   financialAnalysis: FinancialAnalysis | null;
 }
 
 interface DeckActions {
+  setHasEnteredApp: (v: boolean) => void;
   setFile: (file: File) => void;
   startLoad: () => void;
   beginParsing: (total: number) => void;
@@ -43,20 +42,16 @@ interface DeckActions {
   setSlides: (slides: Slide[]) => void;
   setError: (error: string) => void;
   setActiveSlideIndex: (i: number) => void;
-  // OCR actions
   beginOcr: (total: number) => void;
   tickOcr: (current: number) => void;
   setSlideOcrProgress: (p: number) => void;
   updateSlideOcr: (slideNumber: number, text: string) => void;
   finishOcr: () => void;
-  // Layout classification
   setSlideLayouts: (labels: { slideNumber: number; label: LayoutLabel }[]) => void;
-  // Section-detection actions
   beginSectionAnalysis: (modelAlreadyReady: boolean) => void;
   setModelReady: () => void;
   tickModelLoad: (loaded: number, total: number) => void;
   setSectionAnalysis: (analysis: SectionAnalysis) => void;
-  // Financial extraction action
   setFinancialAnalysis: (analysis: FinancialAnalysis) => void;
   reset: () => void;
 }
@@ -64,6 +59,7 @@ interface DeckActions {
 export type DeckStore = DeckState & DeckActions;
 
 const initialState: DeckState = {
+  hasEnteredApp: false,
   file: null,
   status: "idle",
   progress: { current: 0, total: 0 },
@@ -81,6 +77,8 @@ const initialState: DeckState = {
 
 export const useDeckStore = create<DeckStore>((set) => ({
   ...initialState,
+
+  setHasEnteredApp: (v) => set({ hasEnteredApp: v }),
 
   setFile: (file) => set({ file }),
 
@@ -106,8 +104,6 @@ export const useDeckStore = create<DeckStore>((set) => ({
     }),
 
   setActiveSlideIndex: (activeSlideIndex) => set({ activeSlideIndex }),
-
-  // ── OCR ──────────────────────────────────────────────────────────────────
 
   beginOcr: (total) =>
     set({
@@ -137,8 +133,6 @@ export const useDeckStore = create<DeckStore>((set) => ({
   finishOcr: () =>
     set({ ocrStatus: "done", currentSlideOcrProgress: 0 }),
 
-  // ── Layout classification ─────────────────────────────────────────────────
-
   setSlideLayouts: (labels) => {
     const labelMap = new Map(labels.map((l) => [l.slideNumber, l.label]));
     set((s) => ({
@@ -149,8 +143,6 @@ export const useDeckStore = create<DeckStore>((set) => ({
       ),
     }));
   },
-
-  // ── Section detection ─────────────────────────────────────────────────────
 
   beginSectionAnalysis: (modelAlreadyReady) =>
     set({
@@ -166,13 +158,10 @@ export const useDeckStore = create<DeckStore>((set) => ({
   setSectionAnalysis: (sectionAnalysis) =>
     set({ sectionAnalysis, sectionsStatus: "done" }),
 
-  // ── Financial extraction ──────────────────────────────────────────────────
-
   setFinancialAnalysis: (financialAnalysis) => set({ financialAnalysis }),
 
-  reset: () => set({ ...initialState }),
+  reset: () => set({ ...initialState, hasEnteredApp: true }),
 }));
 
-// ── Derived selectors ──────────────────────────────────────────────────────
 export const selectOcrSlideCount = (s: DeckStore): number =>
   s.slides.filter((slide) => slide.needsOcr).length;
