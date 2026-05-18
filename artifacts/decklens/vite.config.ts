@@ -63,11 +63,6 @@ export default defineConfig({
         ]
       : []),
   ],
-  optimizeDeps: {
-    // Prevent Vite from pre-bundling @xenova/transformers — it contains WASM
-    // and large ONNX assets that must be loaded at runtime, not pre-bundled.
-    exclude: ["@xenova/transformers"],
-  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "src"),
@@ -76,6 +71,21 @@ export default defineConfig({
         "..",
         "..",
         "attached_assets",
+      ),
+      // Force all imports of onnxruntime-web to resolve to the browser build.
+      // onnxruntime-web@1.14.0 has no "module"/"exports" field — Vite would
+      // otherwise resolve to dist/ort-web.node.js (Node.js build) when
+      // @xenova/transformers is excluded from optimizeDeps, because the dev
+      // server doesn't apply "browser" field substitutions for transitive
+      // imports of excluded packages.
+      //
+      // ort-web.min.js is the "browser" field target: it does
+      // `module.exports = ort_object`, so esbuild converts it to
+      // `export default ort_object` — exactly what @xenova/transformers
+      // needs: `ONNX = ONNX_WEB.default ?? ONNX_WEB`.
+      "onnxruntime-web": path.resolve(
+        import.meta.dirname,
+        "node_modules/onnxruntime-web/dist/ort-web.min.js",
       ),
     },
     dedupe: ["react", "react-dom"],
